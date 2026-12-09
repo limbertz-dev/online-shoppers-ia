@@ -90,3 +90,18 @@ def test_preparar_entrada_sin_objetivo(csv_original):
     X = preparar_entrada(nuevas)
     assert 'compra' not in X.columns
     assert X['fin_de_semana'].isin([0, 1]).all()
+
+
+def test_decimales_que_no_caben_en_la_bd_son_invalidos(csv_original):
+    datos = csv_original.astype(object)
+    datos.loc[0, 'ProductRelated_Duration'] = 100_000_000
+    datos.loc[1, 'PageValues'] = 999_999.9999999
+    nuevas, resumen, detalle = clasificar_carga(datos, set())
+    assert resumen['filas_invalidas'] == 2
+    assert all('fuera de rango' in d['motivo'] for d in detalle[:2])
+
+
+def test_normalizar_entrada_usa_la_precision_de_la_bd():
+    from pipeline import normalizar_entrada
+    e = normalizar_entrada({'dia_especial': 0.1234, 'tasa_rebote': 0.12345678, 'mes': 'Nov', 'region': 2})
+    assert e == {'dia_especial': 0.12, 'tasa_rebote': 0.123457, 'mes': 'Nov', 'region': 2}

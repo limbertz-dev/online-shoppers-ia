@@ -54,8 +54,10 @@ NUMERICAS = CONFIG['columnas_numericas']                # cantidades reales -> e
 ENTERAS = {'paginas_administrativas': 2_000_000_000, 'paginas_informativas': 2_000_000_000,
            'paginas_producto': 2_000_000_000, 'sistema_operativo': 32_767, 'navegador': 32_767,
            'region': 32_767, 'tipo_trafico': 32_767}
-DECIMALES = {'tiempo_administrativas': (4, 1e8), 'tiempo_informativas': (4, 1e8), 'tiempo_producto': (4, 1e8),
-             'tasa_rebote': (6, 1), 'tasa_salida': (6, 1), 'valor_pagina': (6, 1e6), 'dia_especial': (2, 1)}
+# (decimales, máximo que cabe en la columna NUMERIC: tiempos NUMERIC(12,4), valor_pagina NUMERIC(12,6))
+DECIMALES = {'tiempo_administrativas': (4, 99_999_999.9999), 'tiempo_informativas': (4, 99_999_999.9999),
+             'tiempo_producto': (4, 99_999_999.9999), 'tasa_rebote': (6, 1), 'tasa_salida': (6, 1),
+             'valor_pagina': (6, 999_999.999999), 'dia_especial': (2, 1)}
 CODIGOS = ['sistema_operativo', 'navegador', 'region', 'tipo_trafico']   # empiezan en 1
 
 MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
@@ -126,9 +128,9 @@ def clasificar_carga(df: pd.DataFrame, huellas_bd: set):
         marcar(datos[c] > maximo, f'valor fuera de rango en {c}')
     for c in CODIGOS:
         marcar(datos[c] < 1, f'código inválido en {c}')
-    for c, (_, maximo) in DECIMALES.items():
+    for c, (escala, maximo) in DECIMALES.items():
         marcar(datos[c] < 0, f'valor negativo en {c}')
-        marcar(datos[c] > maximo, f'{c} fuera de rango (máximo {maximo:g})')
+        marcar(datos[c].round(escala) > maximo, f'{c} fuera de rango (máximo {maximo:g})')
 
     # Categorías
     datos['mes'] = crudo['mes'].astype(str).str.strip().replace(TRADUCCION_MESES)
@@ -174,6 +176,12 @@ def mensaje_carga(r: dict) -> str:
             f"Se cargaron exitosamente {r['filas_cargadas']} filas. "
             f"{r['filas_duplicadas']} filas no fueron cargadas por duplicidad. "
             f"{r['filas_invalidas']} filas eran inválidas.")
+
+
+def normalizar_entrada(entrada: dict) -> dict:
+    """Redondea los decimales a la precisión con que se guardan en la BD. Se aplica antes de predecir,
+    así el modelo usa exactamente los valores que quedan en el historial."""
+    return {k: (round(float(v), DECIMALES[k][0]) if k in DECIMALES else v) for k, v in entrada.items()}
 
 
 def preparar_entrada(df: pd.DataFrame) -> pd.DataFrame:

@@ -1052,36 +1052,42 @@
         "properties": {
           "paginas_administrativas": {
             "type": "integer",
+            "maximum": 2000000000.0,
             "minimum": 0.0,
             "title": "Paginas Administrativas",
             "description": "Páginas administrativas visitadas (Administrative)"
           },
           "tiempo_administrativas": {
             "type": "number",
+            "maximum": 99999999.9999,
             "minimum": 0.0,
             "title": "Tiempo Administrativas",
             "description": "Segundos en páginas administrativas"
           },
           "paginas_informativas": {
             "type": "integer",
+            "maximum": 2000000000.0,
             "minimum": 0.0,
             "title": "Paginas Informativas",
             "description": "Páginas informativas visitadas (Informational)"
           },
           "tiempo_informativas": {
             "type": "number",
+            "maximum": 99999999.9999,
             "minimum": 0.0,
             "title": "Tiempo Informativas",
             "description": "Segundos en páginas informativas"
           },
           "paginas_producto": {
             "type": "integer",
+            "maximum": 2000000000.0,
             "minimum": 0.0,
             "title": "Paginas Producto",
             "description": "Páginas de productos visitadas (ProductRelated)"
           },
           "tiempo_producto": {
             "type": "number",
+            "maximum": 99999999.9999,
             "minimum": 0.0,
             "title": "Tiempo Producto",
             "description": "Segundos en páginas de productos"
@@ -1102,6 +1108,7 @@
           },
           "valor_pagina": {
             "type": "number",
+            "maximum": 999999.999999,
             "minimum": 0.0,
             "title": "Valor Pagina",
             "description": "Valor promedio de las páginas visitadas antes de comprar (PageValues)"
@@ -1134,24 +1141,28 @@
           },
           "sistema_operativo": {
             "type": "integer",
+            "maximum": 32767.0,
             "minimum": 1.0,
             "title": "Sistema Operativo",
             "description": "Código del sistema operativo"
           },
           "navegador": {
             "type": "integer",
+            "maximum": 32767.0,
             "minimum": 1.0,
             "title": "Navegador",
             "description": "Código del navegador"
           },
           "region": {
             "type": "integer",
+            "maximum": 32767.0,
             "minimum": 1.0,
             "title": "Region",
             "description": "Código de la región"
           },
           "tipo_trafico": {
             "type": "integer",
+            "maximum": 32767.0,
             "minimum": 1.0,
             "title": "Tipo Trafico",
             "description": "Código del tipo de tráfico"

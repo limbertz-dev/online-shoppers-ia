@@ -129,7 +129,7 @@ document.addEventListener('click', async (e) => {
   caja.querySelectorAll('button').forEach((x) => (x.disabled = true));
   try {
     const r = await guardarReal(id, valor);
-    caja.outerHTML = botonesReal(id, r.compra_real);
+    document.querySelectorAll(`.real-btns[data-id="${id}"]`).forEach((e) => (e.outerHTML = botonesReal(id, r.compra_real)));
     const estado = document.querySelector(`#real-estado-${id}`);
     if (estado) estado.innerHTML = textoReal(r);
   } catch (err) { aviso(err.message); caja.querySelectorAll('button').forEach((x) => (x.disabled = false)); }

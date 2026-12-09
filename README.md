@@ -103,7 +103,7 @@ Consultas para DBeaver: `db/consultas_demo.sql`. Para empezar con la tabla vací
 
 **Notebook:** `pip install -r requirements-notebook.txt` y abrir `notebooks/01_crispmlq_online_shoppers.ipynb`.
 
-**Dataset de prueba:** `data/online_shoppers_intention_mini.csv` tiene 1 500 sesiones con la misma proporción de compras (15,5 %). Al subirlo con "Borrar antes las filas cargadas desde CSV" y reentrenar, el modelo se entrena solo con esas filas: menos datos, métricas algo más bajas. Sirve para ver que el reentrenamiento usa los datos de la base.
+**Dataset de prueba:** `data/online_shoppers_intention_mini.csv` tiene 1 500 sesiones con la misma proporción de compras (15,5 %). Al subirlo con "Borrar antes las filas cargadas desde CSV" y reentrenar, se borran las filas de CSV anteriores, pero se conservan las predicciones validadas a mano; el modelo se entrena con el CSV pequeño más esas predicciones: menos datos, métricas algo más bajas. Sirve para ver que el reentrenamiento usa los datos de la base.
 
 ## Pruebas automáticas
 

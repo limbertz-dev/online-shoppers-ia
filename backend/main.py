@@ -17,7 +17,7 @@ from sqlalchemy import text
 from auth import JWT_MINUTOS, autenticar, crear_token, solo_admin, usuario_actual
 from db import engine
 from pipeline import (OBJETIVO, VARIABLES, calcular_huellas, clasificar_carga, columnas_del_modelo,
-                      mensaje_carga, preparar_entrada)
+                      mensaje_carga, normalizar_entrada, preparar_entrada)
 from schemas import (CargaRespuesta, HistorialRespuesta, ModeloMetricas, PrediccionHistorial,
                      PrediccionRespuesta, ReentrenamientoRespuesta, ResumenRegistros, Salud, SesionEntrada,
                      Token, UsuarioActual, ValorReal)
@@ -68,10 +68,15 @@ def modelo_activo():
         fila = con.execute(text('SELECT id, version, umbral, ruta_archivo, fecha FROM modelo WHERE activo')).mappings().first()
     if not fila:
         raise HTTPException(503, 'No hay un modelo activo. Cargue datos con POST /training-data y ejecute POST /retrain.')
+    return fila, cargar_modelo(fila)
+
+
+def cargar_modelo(fila):
+    """Carga (con caché) el modelo de una fila de la tabla modelo."""
     clave = (fila['id'], str(fila['fecha']))   # la fecha evita usar un modelo viejo si se reinicia la BD
     if clave not in _cache_modelos:
         _cache_modelos[clave] = joblib.load(BASE / fila['ruta_archivo'])
-    return fila, _cache_modelos[clave]
+    return _cache_modelos[clave]
 
 
 def fila_a_metricas(f) -> dict:
@@ -124,7 +129,7 @@ def predecir(sesion: SesionEntrada, actual: dict = Depends(usuario_actual)):
     """Recibe las 17 variables de una sesión, devuelve si habrá compra y la guarda como una fila más de la
     tabla registro (resultado IA lleno, resultado REAL vacío hasta que el usuario lo ingrese)."""
     fila, modelo = modelo_activo()
-    entrada = sesion.model_dump()
+    entrada = normalizar_entrada(sesion.model_dump())
     X = preparar_entrada(pd.DataFrame([entrada]))
     probabilidad = float(modelo.predict_proba(X)[0, 1])
     compra = probabilidad >= float(fila['umbral'])
@@ -198,8 +203,7 @@ def metricas(actual: dict = Depends(usuario_actual)):
         f = con.execute(text('SELECT * FROM modelo WHERE activo')).mappings().first()
     if not f:
         raise HTTPException(404, 'No hay un modelo activo.')
-    _, modelo = modelo_activo()
-    return {**fila_a_metricas(f), 'columnas_modelo': columnas_del_modelo(modelo)}
+    return {**fila_a_metricas(f), 'columnas_modelo': columnas_del_modelo(cargar_modelo(f))}
 
 
 @app.get('/metrics/history', response_model=list[ModeloMetricas], tags=['Modelo'],
@@ -255,13 +259,17 @@ def procesar_carga(contenido: bytes, nombre: str, reemplazar: bool) -> dict:
         raise HTTPException(400, f'No se pudo leer el CSV: {e}')
 
     with candado_carga, engine.begin() as con:
-        if reemplazar:
-            con.execute(text('DELETE FROM lote_carga'))     # borra en cascada solo las filas de CSV
-        huellas_bd = set(con.execute(text('SELECT huella FROM registro WHERE huella IS NOT NULL')).scalars())
+        # Con "reemplazar" solo cuentan como existentes las predicciones validadas (las filas de CSV se borrarán)
+        filtro = "AND origen = 'prediccion'" if reemplazar else ''
+        huellas_bd = set(con.execute(text(f'SELECT huella FROM registro WHERE huella IS NOT NULL {filtro}')).scalars())
         try:
             nuevas, resumen, detalle = clasificar_carga(df, huellas_bd)
         except ValueError as e:
             raise HTTPException(400, str(e))
+        if reemplazar:
+            if len(nuevas) == 0:
+                raise HTTPException(400, 'El CSV no tiene filas válidas nuevas; no se borraron los datos anteriores.')
+            con.execute(text('DELETE FROM lote_carga'))     # borra en cascada solo las filas de CSV
         lote_id = con.execute(text("""
             INSERT INTO lote_carga (nombre_archivo, filas_recibidas, filas_cargadas, filas_duplicadas, filas_invalidas)
             VALUES (:n, :r, :c, :d, :i) RETURNING id"""),
