@@ -1,5 +1,7 @@
-"""Entrenamiento / reentrenamiento del modelo con los datos guardados en la BD."""
+"""Entrenamiento / reentrenamiento del modelo con TODOS los registros de la BD que tienen valor real."""
 import json
+import threading
+import time
 from pathlib import Path
 
 import joblib
@@ -10,10 +12,19 @@ from sklearn.metrics import (confusion_matrix, f1_score, fbeta_score, precision_
 from sklearn.model_selection import StratifiedKFold, cross_val_predict, train_test_split
 from sqlalchemy import text
 
-from pipeline import CONFIG, NOMBRES, OBJETIVO, construir_pipeline, preparar_entrada
+from pipeline import CONFIG, NOMBRES, OBJETIVO, VARIABLES, construir_pipeline, preparar_entrada
 
 BASE = Path(__file__).resolve().parent
 RECALL_MINIMO = 0.70
+
+# Candado: un solo reentrenamiento a la vez (un segundo clic recibe 409 en lugar de lanzar otro)
+candado_entrenamiento = threading.Lock()
+
+CONSULTA = text(f"""
+    SELECT {', '.join(VARIABLES)}, compra_real AS {OBJETIVO}, origen
+    FROM registro
+    WHERE compra_real IS NOT NULL
+    ORDER BY id""")
 
 
 def elegir_umbral(y, prob):
@@ -28,14 +39,26 @@ def elegir_umbral(y, prob):
     return mejor_umbral
 
 
+def leer_datos(engine) -> pd.DataFrame:
+    """Lee los registros con valor real: filas de CSV + predicciones validadas a mano.
+    La conexión se abre solo para esta lectura (no queda abierta mientras se entrena)."""
+    with engine.connect() as con:
+        df = pd.read_sql(CONSULTA, con)
+    for c in ['tiempo_administrativas', 'tiempo_informativas', 'tiempo_producto', 'tasa_rebote',
+              'tasa_salida', 'valor_pagina', 'dia_especial']:
+        df[c] = df[c].astype(float)
+    # Un mismo registro repetido no debe contar doble ni quedar a la vez en entrenamiento y prueba
+    return df.drop_duplicates(subset=NOMBRES).reset_index(drop=True)
+
+
 def entrenar(engine) -> dict:
-    """Lee dato_entrenamiento, entrena, evalúa, guarda el modelo y sus métricas en la BD."""
-    df = pd.read_sql('SELECT * FROM dato_entrenamiento ORDER BY id', engine)
-    # Quita duplicados entre lotes (un mismo registro subido dos veces no debe contar doble
-    # ni quedar a la vez en entrenamiento y prueba)
-    df = df.drop_duplicates(subset=NOMBRES).reset_index(drop=True)
+    """Lee la BD, entrena, evalúa, guarda el modelo y sus métricas. Activa el modelo si cumple Recall >= 70 %."""
+    inicio = time.perf_counter()
+    df = leer_datos(engine)
     if len(df) < 100:
-        raise ValueError(f'Hay solo {len(df)} filas de entrenamiento; se necesitan al menos 100.')
+        raise ValueError(f'Hay solo {len(df)} registros con valor real; se necesitan al menos 100.')
+    filas_csv = int((df['origen'] == 'carga').sum())
+    filas_validadas = int((df['origen'] == 'prediccion').sum())
 
     X = preparar_entrada(df)
     y = df[OBJETIVO].astype(int)
@@ -64,6 +87,8 @@ def entrenar(engine) -> dict:
         'roc_auc': roc_auc_score(y_test, prob),
     }
     metricas = {k: round(float(v), 4) for k, v in metricas.items()}
+    matriz = {'tn': int(tn), 'fp': int(fp), 'fn': int(fn), 'tp': int(tp)}
+    segundos = round(time.perf_counter() - inicio, 2)
 
     with engine.begin() as con:
         anterior = con.execute(text('SELECT version, recall, precision, f1, f2, roc_auc '
@@ -74,16 +99,17 @@ def entrenar(engine) -> dict:
 
         nuevo_id = con.execute(text("""
             INSERT INTO modelo (version, algoritmo, hiperparametros, umbral, recall, precision, f1, f2, roc_auc,
-                                matriz_confusion, filas_entrenamiento, filas_prueba, ruta_archivo)
+                                matriz_confusion, filas_entrenamiento, filas_prueba, filas_csv, filas_validadas,
+                                segundos, ruta_archivo)
             VALUES (:version, :algoritmo, CAST(:hp AS JSONB), :umbral, :recall, :precision, :f1, :f2, :roc_auc,
-                    CAST(:mc AS JSONB), :n_train, :n_test, :ruta)
+                    CAST(:mc AS JSONB), :n_train, :n_test, :filas_csv, :filas_validadas, :segundos, :ruta)
             RETURNING id"""), {
             'version': version, 'algoritmo': CONFIG['algoritmo'],
             'hp': json.dumps({**CONFIG['hiperparametros'], **({'scale_pos_weight': round(peso, 4)}
                                                                if CONFIG['algoritmo'] == 'XGBoost' else {})}),
-            'umbral': umbral, **metricas,
-            'mc': json.dumps({'tn': int(tn), 'fp': int(fp), 'fn': int(fn), 'tp': int(tp)}),
-            'n_train': len(X_train), 'n_test': len(X_test), 'ruta': ruta,
+            'umbral': umbral, **metricas, 'mc': json.dumps(matriz),
+            'n_train': len(X_train), 'n_test': len(X_test), 'filas_csv': filas_csv,
+            'filas_validadas': filas_validadas, 'segundos': segundos, 'ruta': ruta,
         }).scalar()
 
         # Se activa solo si cumple el requisito de negocio (Recall >= 70 %)
@@ -100,9 +126,12 @@ def entrenar(engine) -> dict:
                    'No cumple Recall >= 70 %; se mantiene el modelo anterior.'),
         'umbral': umbral,
         'metricas': metricas,
-        'matriz_confusion': {'tn': int(tn), 'fp': int(fp), 'fn': int(fn), 'tp': int(tp)},
+        'matriz_confusion': matriz,
         'filas_entrenamiento': len(X_train),
         'filas_prueba': len(X_test),
+        'filas_csv': filas_csv,
+        'filas_validadas': filas_validadas,
+        'segundos': segundos,
         'modelo_anterior': ({k: (float(v) if k != 'version' else v) for k, v in anterior.items()}
                             if anterior else None),
     }

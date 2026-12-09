@@ -37,19 +37,29 @@ class SesionEntrada(BaseModel):
 
 
 class PrediccionRespuesta(BaseModel):
-    id: int = Field(description='Id de la predicción guardada en el historial')
-    compra: bool = Field(description='TRUE si el modelo predice que la sesión termina en compra')
+    id: int = Field(description='Id de la fila guardada en la tabla registro')
+    compra: bool = Field(description='Resultado IA: TRUE si el modelo predice que la sesión termina en compra')
     probabilidad: float = Field(description='Probabilidad de compra estimada por el modelo')
     umbral: float = Field(description='Umbral de decisión del modelo activo')
+    compra_real: Optional[bool] = Field(None, description='Resultado REAL: se ingresa después a mano')
     modelo_version: int
     fecha: datetime
+
+
+class ValorReal(BaseModel):
+    """Valor real de una predicción, ingresado a mano por el usuario."""
+    compra_real: bool = Field(description='TRUE si la sesión realmente terminó en compra')
+
+    model_config = ConfigDict(json_schema_extra={'example': {'compra_real': True}})
 
 
 class PrediccionHistorial(BaseModel):
     id: int
     entrada: dict
-    compra: bool
+    compra: bool = Field(description='Resultado IA')
     probabilidad: float
+    compra_real: Optional[bool] = Field(None, description='Resultado REAL ingresado a mano (vacío si falta)')
+    fecha_real: Optional[datetime] = None
     modelo_version: int
     fecha: datetime
 
@@ -79,6 +89,10 @@ class ModeloMetricas(BaseModel):
     hiperparametros: dict
     filas_entrenamiento: int
     filas_prueba: int
+    filas_csv: int = Field(description='Registros de cargas CSV usados')
+    filas_validadas: int = Field(description='Predicciones con valor real ingresado a mano usadas')
+    segundos: float = Field(description='Duración del entrenamiento')
+    columnas_modelo: Optional[list[str]] = Field(None, description='Columnas que ve el algoritmo tras el one-hot')
     fecha: datetime
 
 
@@ -93,26 +107,43 @@ class ReentrenamientoRespuesta(BaseModel):
     matriz_confusion: dict
     filas_entrenamiento: int
     filas_prueba: int
+    filas_csv: int
+    filas_validadas: int
+    segundos: float
     modelo_anterior: Optional[dict] = Field(description='Métricas del modelo que estaba activo antes')
+
+
+class FilaRechazada(BaseModel):
+    fila: int = Field(description='Número de línea en el CSV (la 1 es el encabezado)')
+    motivo: str
 
 
 class CargaRespuesta(BaseModel):
     lote_id: int
     nombre_archivo: str
-    filas_recibidas: int
-    filas_invalidas: int
-    nulos_imputados: int
-    duplicados_eliminados: int
-    filas_validas: int
-    total_datos_entrenamiento: int = Field(description='Filas totales en la tabla de entrenamiento tras la carga')
+    filas_recibidas: int = Field(description='Filas enviadas en el CSV')
+    filas_cargadas: int = Field(description='Filas nuevas guardadas en la BD')
+    filas_duplicadas: int = Field(description='Ya existían en la BD o se repetían en el archivo: no se cargan')
+    filas_invalidas: int = Field(description='Con datos vacíos, de tipo incorrecto o fuera de rango: no se cargan')
+    mensaje: str
+    detalle: list[FilaRechazada] = Field(description='Hasta 100 filas rechazadas con su motivo')
+    total_registros: int = Field(description='Filas totales en la tabla registro tras la carga')
     reemplazo: bool
+
+
+class ResumenRegistros(BaseModel):
+    total: int = Field(description='Filas en la tabla registro')
+    carga: int = Field(description='Filas que vinieron de CSV')
+    prediccion: int = Field(description='Filas de predicciones')
+    validadas: int = Field(description='Predicciones con valor real ingresado a mano')
+    listas_entrenar: int = Field(description='Filas con valor real: CSV + predicciones validadas')
 
 
 class Salud(BaseModel):
     api: str
     base_de_datos: str
     modelo_activo: Optional[int]
-    datos_entrenamiento: int
+    registros: ResumenRegistros
 
 
 class Token(BaseModel):
