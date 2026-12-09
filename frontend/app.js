@@ -49,6 +49,7 @@ const EJEMPLOS = {
     navegador: 2, region: 3, tipo_trafico: 1 },
 };
 
+const PREFIJOS_CAT = ['mes_', 'tipo_visitante_', 'sistema_operativo_', 'navegador_', 'region_', 'tipo_trafico_'];
 const $ = (s) => document.querySelector(s);
 const fmt = (v, d = 3) => Number(v).toFixed(d);
 const pct = (v) => (Number(v) * 100).toFixed(1) + ' %';
@@ -94,7 +95,50 @@ document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () 
   document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.id === b.dataset.tab));
   if (b.dataset.tab === 'historial') cargarHistorial();
   if (b.dataset.tab === 'metricas') cargarMetricas();
+  if (b.dataset.tab === 'datos' || b.dataset.tab === 'reentrenar') cargarResumen();
 }));
+
+// ---------------------------------------------------------------- conteo de registros en la BD
+async function cargarResumen() {
+  try {
+    const r = await api('/records/summary');
+    const html = [['Total filas en BD', r.total, ''], ['Cargas CSV', r.carga, 'resultado REAL del archivo'],
+      ['Predicciones validadas a mano', `${r.validadas} / ${r.prediccion}`, 'con resultado REAL'],
+      ['Listas para entrenar', r.listas_entrenar, 'filas con REAL', 'main']]
+      .map(([n, v, d, c]) => `<div class="card ${c || ''}"><span>${n}</span><b>${v.toLocaleString('es-BO')}</b><span>${d}</span></div>`).join('');
+    document.querySelectorAll('.kpi-bd').forEach((e) => (e.innerHTML = html));
+  } catch (e) { aviso(e.message); }
+}
+
+// ---------------------------------------------------------------- valor real (resultado ingresado a mano)
+async function guardarReal(id, valor) {
+  const r = await api(`/predictions/${id}/real`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ compra_real: valor }) });
+  aviso(`Predicción #${id}: resultado real guardado (${valor ? 'compró' : 'no compró'})`, true);
+  return r;
+}
+function botonesReal(id, actual) {
+  return `<span class="real-btns" data-id="${id}">
+    <button class="btn small ${actual === true ? 'sel-si' : 'ghost'}" data-valor="true">Compró</button>
+    <button class="btn small ${actual === false ? 'sel-no' : 'ghost'}" data-valor="false">No compró</button></span>`;
+}
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('.real-btns button');
+  if (!b) return;
+  const caja = b.parentElement, id = caja.dataset.id, valor = b.dataset.valor === 'true';
+  caja.querySelectorAll('button').forEach((x) => (x.disabled = true));
+  try {
+    const r = await guardarReal(id, valor);
+    caja.outerHTML = botonesReal(id, r.compra_real);
+    const estado = document.querySelector(`#real-estado-${id}`);
+    if (estado) estado.innerHTML = textoReal(r);
+  } catch (err) { aviso(err.message); caja.querySelectorAll('button').forEach((x) => (x.disabled = false)); }
+});
+function textoReal(r) {
+  if (r.compra_real === null || r.compra_real === undefined) return 'Resultado REAL pendiente: ¿qué pasó realmente?';
+  const acierto = r.compra_real === r.compra;
+  return `REAL: <b>${r.compra_real ? 'Compró' : 'No compró'}</b> · la IA ${acierto ? 'acertó' : 'se equivocó'}`;
+}
 
 // ---------------------------------------------------------------- predecir
 function campoHtml(c) {
@@ -139,7 +183,12 @@ $('#form-pred').addEventListener('submit', (e) => {
       <p class="muted">Probabilidad de compra: <b>${pct(r.probabilidad)}</b></p>
       <div class="bar"><span style="width:${r.probabilidad * 100}%"></span><i style="left:${r.umbral * 100}%" title="umbral"></i></div>
       <p class="muted" style="font-size:.78rem">La línea marca el umbral de decisión (${pct(r.umbral)}).</p>
-      <dl class="kv"><dt>Id</dt><dd>#${r.id}</dd><dt>Modelo</dt><dd>v${r.modelo_version}</dd><dt>Fecha</dt><dd>${fecha(r.fecha)}</dd></dl>`;
+      <dl class="kv"><dt>Id</dt><dd>#${r.id}</dd><dt>Modelo</dt><dd>v${r.modelo_version}</dd><dt>Fecha</dt><dd>${fecha(r.fecha)}</dd></dl>
+      <div class="real-box">
+        <p class="real-titulo">Resultado real · ingresado a mano</p>
+        <p class="muted" id="real-estado-${r.id}">${textoReal(r)}</p>
+        ${botonesReal(r.id, r.compra_real)}
+      </div>`;
   });
 });
 
@@ -149,16 +198,17 @@ async function cargarHistorial() {
   try {
     const r = await api(`/predictions?limit=${hist.limit}&offset=${hist.offset}`);
     hist.total = r.total;
-    $('#tabla-hist').innerHTML = `<tr><th>Id</th><th>Fecha</th><th>Resultado</th><th>Prob.</th><th>Modelo</th>
+    $('#tabla-hist').innerHTML = `<tr><th>Id</th><th>Fecha</th><th>IA</th><th>Prob.</th><th>REAL</th><th>Modelo</th>
       <th>Mes</th><th>Visitante</th><th>Valor página</th><th>Tasa salida</th><th>Datos enviados</th></tr>` +
       (r.items.length ? r.items.map((p) => `<tr>
         <td class="num">#${p.id}</td><td>${fecha(p.fecha)}</td>
         <td><span class="tag ${p.compra ? 'si' : 'no'}">${p.compra ? 'Compra' : 'No compra'}</span></td>
-        <td class="num">${pct(p.probabilidad)}</td><td>v${p.modelo_version}</td>
+        <td class="num">${pct(p.probabilidad)}</td>
+        <td>${botonesReal(p.id, p.compra_real)}</td><td>v${p.modelo_version}</td>
         <td>${esc(p.entrada.mes)}</td><td>${esc(p.entrada.tipo_visitante)}</td>
         <td class="num">${fmt(p.entrada.valor_pagina, 2)}</td><td class="num">${fmt(p.entrada.tasa_salida, 3)}</td>
         <td><details><summary>ver JSON</summary><pre>${esc(JSON.stringify(p.entrada, null, 1))}</pre></details></td>
-      </tr>`).join('') : '<tr><td colspan="10" class="muted">Todavía no hay predicciones.</td></tr>');
+      </tr>`).join('') : '<tr><td colspan="11" class="muted">Todavía no hay predicciones.</td></tr>');
     const hasta = Math.min(hist.offset + hist.limit, hist.total);
     $('#hist-info').textContent = hist.total ? `${hist.offset + 1}–${hasta} de ${hist.total}` : '';
     $('#hist-prev').disabled = hist.offset === 0;
@@ -192,14 +242,18 @@ async function cargarMetricas() {
         ['Precision', k.precision, '', ''], ['F1', k.f1, '', ''], ['ROC-AUC', k.roc_auc, '', ''],
       ].map(([n, v, c, s]) => `<div class="card ${c}"><span>${n}</span><b>${pct(v)}</b><span>${s}</span></div>`).join('');
       $('#met-cm').innerHTML = matriz(m.matriz_confusion);
+      const cols = m.columnas_modelo || [];
+      $('#met-columnas').innerHTML = `<p class="muted"><b>${cols.length} columnas</b> después del preprocesamiento:</p>` +
+        cols.map((c) => `<span class="chip ${PREFIJOS_CAT.some((x) => c.startsWith(x)) ? 'cat' : ''}">${esc(c)}</span>`).join('');
     }
-    $('#tabla-versiones').innerHTML = `<tr><th>Versión</th><th>Estado</th><th>Recall</th><th>Precision</th><th>F2</th><th>ROC-AUC</th><th>Umbral</th><th>Filas</th><th>Fecha</th></tr>` +
+    $('#tabla-versiones').innerHTML = `<tr><th>Versión</th><th>Estado</th><th>Recall</th><th>Precision</th><th>F2</th><th>ROC-AUC</th><th>Umbral</th><th>Filas</th><th>CSV / a mano</th><th>Seg.</th><th>Fecha</th></tr>` +
       (versiones.length ? versiones.map((v) => `<tr><td>v${v.version}</td>
         <td>${v.activo ? '<span class="tag si">Activo</span>' : '<span class="muted">inactivo</span>'}</td>
         <td class="num">${fmt(v.metricas.recall)}</td><td class="num">${fmt(v.metricas.precision)}</td>
         <td class="num">${fmt(v.metricas.f2)}</td><td class="num">${fmt(v.metricas.roc_auc)}</td>
-        <td class="num">${fmt(v.umbral, 2)}</td><td class="num">${v.filas_entrenamiento + v.filas_prueba}</td><td>${fecha(v.fecha)}</td></tr>`).join('')
-        : '<tr><td colspan="9" class="muted">Sin versiones.</td></tr>');
+        <td class="num">${fmt(v.umbral, 2)}</td><td class="num">${v.filas_entrenamiento + v.filas_prueba}</td>
+        <td class="num">${v.filas_csv} / ${v.filas_validadas}</td><td class="num">${fmt(v.segundos, 1)}</td><td>${fecha(v.fecha)}</td></tr>`).join('')
+        : '<tr><td colspan="11" class="muted">Sin versiones.</td></tr>');
   } catch (e) { aviso(e.message); }
 }
 $('#btn-met').onclick = cargarMetricas;
@@ -231,12 +285,18 @@ $('#form-csv').addEventListener('submit', (e) => {
     const fd = new FormData();
     fd.append('archivo', $('#archivo').files[0]);
     const r = await api(`/training-data?reemplazar=${$('#reemplazar').checked}`, { method: 'POST', body: fd });
-    $('#csv-res').innerHTML = `<div class="summary">
-      ${[['Filas recibidas', r.filas_recibidas], ['Filas inválidas', r.filas_invalidas], ['Nulos imputados', r.nulos_imputados],
-         ['Duplicados eliminados', r.duplicados_eliminados], ['Filas guardadas', r.filas_validas],
-         ['Total en la BD', r.total_datos_entrenamiento]]
-        .map(([n, v], i) => `<div class="card ${i >= 4 ? 'main' : ''}"><span>${n}</span><b>${v.toLocaleString('es-BO')}</b></div>`).join('')}
-      </div><div class="note ok">Lote #${r.lote_id} guardado${r.reemplazo ? ' (datos anteriores reemplazados)' : ''}. Ahora puede reentrenar el modelo.</div>`;
+    const tarjetas = [['Enviadas', r.filas_recibidas, 'env'], ['Cargadas · nuevas', r.filas_cargadas, 'carg'],
+      ['Duplicadas', r.filas_duplicadas, 'dup'], ['Inválidas', r.filas_invalidas, 'inv']];
+    $('#csv-res').innerHTML = `<div class="carga-res">
+      <h3>Resultado de carga en la base de datos · ${esc(r.nombre_archivo)} · lote #${r.lote_id}</h3>
+      <p class="carga-msg">${esc(r.mensaje)}</p>
+      <div class="summary">${tarjetas.map(([n, v, c]) => `<div class="card k-${c}"><b>${v.toLocaleString('es-BO')}</b><span>${n}</span></div>`).join('')}</div>
+      <p class="muted">Estado actual de la BD: <b>${r.total_registros.toLocaleString('es-BO')}</b> filas en la tabla registro${r.reemplazo ? ' · se borraron antes las filas de CSV anteriores' : ''}.</p>
+      ${r.detalle.length ? `<details><summary>Ver filas no cargadas y su motivo (${r.detalle.length}${r.filas_duplicadas + r.filas_invalidas > r.detalle.length ? ' primeras' : ''})</summary>
+        <div class="table-wrap" style="margin-top:8px"><table><tr><th class="num">Fila del CSV</th><th>Motivo</th></tr>
+        ${r.detalle.map((d) => `<tr><td class="num">${d.fila}</td><td>${esc(d.motivo)}</td></tr>`).join('')}</table></div></details>` : ''}
+    </div>`;
+    cargarResumen();
     aviso('CSV cargado correctamente', true);
   });
 });
@@ -256,10 +316,13 @@ $('#btn-retrain').onclick = () => ocupado($('#btn-retrain'), 'Entrenando… (uno
     <div class="note ${r.activado ? 'ok' : 'bad'}">Versión v${r.version} (${esc(r.algoritmo)}) · ${esc(r.motivo)}</div>
     <h3>Comparación con el modelo anterior${a ? ` (v${a.version})` : ''}</h3>
     <div class="table-wrap compare"><table><tr><th>Métrica</th><th class="num">Anterior</th><th class="num">Nuevo</th><th class="num">Diferencia</th></tr>${filas}</table></div>
-    <p class="muted">Umbral ${fmt(r.umbral, 2)} · ${r.filas_entrenamiento.toLocaleString('es-BO')} filas de entrenamiento y
-      ${r.filas_prueba.toLocaleString('es-BO')} de prueba.</p>
+    <p class="muted">Datos usados de la BD: <b>${r.filas_csv.toLocaleString('es-BO')}</b> filas de CSV +
+      <b>${r.filas_validadas.toLocaleString('es-BO')}</b> predicciones validadas a mano · umbral ${fmt(r.umbral, 2)} ·
+      ${r.filas_entrenamiento.toLocaleString('es-BO')} filas de entrenamiento y ${r.filas_prueba.toLocaleString('es-BO')} de prueba ·
+      terminó en <b>${fmt(r.segundos, 1)} s</b>.</p>
     <h3>Matriz de confusión</h3><div style="max-width:340px">${matriz(r.matriz_confusion)}</div>`;
   aviso('Modelo reentrenado', true);
+  cargarResumen();
 });
 
 // ---------------------------------------------------------------- login / logout

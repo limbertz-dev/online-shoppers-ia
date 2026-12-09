@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Roboto+Condensed:wght@400;600;700&display=swap" rel="stylesheet">
   <link rel="icon" href="img/escudo-ucb.png">
-  <link rel="stylesheet" href="styles.css?v=3">
+  <link rel="stylesheet" href="styles.css?v=4">
 </head>
 <body>
 <!-- Iconos reutilizables -->
@@ -123,7 +123,7 @@
     <div class="panel-head">
       <div>
         <h2>Historial de predicciones</h2>
-        <p class="muted">Datos enviados y resultado de cada predicción. <code>GET /predictions</code></p>
+        <p class="muted">Cada predicción es una fila de la tabla <code>registro</code> con dos resultados: <b>IA</b>, que generó el modelo, y <b>REAL</b>, que se ingresa a mano. Las filas con REAL se usan en el próximo reentrenamiento. <code>GET /predictions</code> · <code>PATCH /predictions/{id}/real</code></p>
       </div>
       <div class="actions"><button class="btn ghost" id="btn-hist">Actualizar</button></div>
     </div>
@@ -156,23 +156,27 @@
         <div class="table-wrap"><table id="tabla-versiones"></table></div>
       </div>
     </div>
+    <h3>Columnas que ve el modelo</h3>
+    <p class="muted">Numéricas escaladas con StandardScaler. Las categóricas sin orden (mes, tipo de visitante, sistema operativo, navegador, región y tipo de tráfico) se convierten con one-hot: una columna 0/1 por categoría.</p>
+    <div id="met-columnas" class="chips"></div>
   </section>
 
   <!-- ============ DATOS ============ -->
   <section id="datos" class="panel">
     <div class="panel-head">
       <div>
-        <h2>Enviar archivo de entrenamiento</h2>
-        <p class="muted">CSV con las 18 columnas del dataset (nombres originales en inglés o en español). El servicio lo valida, limpia (tipos, nulos, duplicados) y lo guarda en la base de datos. <code>POST /training-data</code></p>
+        <h2>Carga incremental de CSV hacia la base de datos</h2>
+        <p class="muted">CSV con las 18 columnas del dataset, en inglés o en español. El sistema revisa <b>fila por fila contra la BD</b>: las inválidas y las duplicadas se cuentan y no se cargan; solo las nuevas se guardan en la tabla <code>registro</code> con su resultado REAL. Todo queda en la BD, no en archivos. <code>POST /training-data</code></p>
       </div>
     </div>
+    <div class="cards kpi-bd"></div>
     <form id="form-csv" class="upload">
       <label class="drop" id="drop">
         <input type="file" id="archivo" accept=".csv">
         <svg class="drop-icon"><use href="#i-bolsa"/></svg>
         <span id="drop-text">Haga clic o arrastre aquí un archivo <b>.csv</b></span>
       </label>
-      <label class="check"><input type="checkbox" id="reemplazar"> Reemplazar los datos anteriores</label>
+      <label class="check"><input type="checkbox" id="reemplazar"> Borrar antes las filas cargadas desde CSV</label>
       <button class="btn primary" type="submit" id="btn-csv">Subir CSV</button>
     </form>
     <div id="csv-res"></div>
@@ -183,9 +187,10 @@
     <div class="panel-head">
       <div>
         <h2>Reentrenar el modelo</h2>
-        <p class="muted">Entrena una nueva versión con todos los datos de la base de datos, usando el algoritmo e hiperparámetros elegidos en el notebook. Se activa solo si cumple Recall ≥ 70 %. <code>POST /retrain</code></p>
+        <p class="muted">Entrena una nueva versión con <b>todos los registros de la BD que tienen resultado REAL</b>: filas de CSV y predicciones validadas a mano. Usa el algoritmo e hiperparámetros elegidos en el notebook y se activa solo si cumple Recall ≥ 70 %. <code>POST /retrain</code></p>
       </div>
     </div>
+    <div class="cards kpi-bd"></div>
     <button class="btn primary" id="btn-retrain">Reentrenar ahora</button>
     <div id="retrain-res"></div>
   </section>
@@ -199,6 +204,6 @@
 
 <div class="toast" id="toast" role="status"></div>
 <script src="config.js?v=3"></script>
-<script src="app.js?v=5"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>
