@@ -59,3 +59,23 @@ def test_cors_solo_frontend(cliente):
     otro = cliente.options('/predict', headers={**preflight, 'Origin': 'http://otro-sitio.com'})
     assert ok.status_code == 200
     assert otro.status_code == 400
+
+
+def test_cors_permite_patch_para_el_valor_real(cliente):
+    r = cliente.options('/predictions/1/real', headers={'Access-Control-Request-Method': 'PATCH',
+                                                        'Origin': ORIGENES[0]})
+    assert r.status_code == 200
+
+
+def test_valor_real_exige_token(cliente):
+    assert cliente.patch('/predictions/1/real', json={'compra_real': True}).status_code == 401
+
+
+def test_reentrenamiento_en_curso_responde_409(cliente):
+    from train import candado_entrenamiento
+    candado_entrenamiento.acquire()
+    try:
+        r = cliente.post('/retrain', headers=bearer(crear_token('admin', 'admin')))
+    finally:
+        candado_entrenamiento.release()
+    assert r.status_code == 409
