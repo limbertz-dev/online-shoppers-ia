@@ -1,19 +1,20 @@
 erDiagram
-    lote_carga ||--o{ dato_entrenamiento : "contiene"
-    modelo ||--o{ prediccion : "genera"
+    lote_carga ||--o{ registro : "contiene"
+    modelo ||--o{ registro : "predice"
 
     lote_carga {
         SERIAL id PK
         VARCHAR nombre_archivo
         INTEGER filas_recibidas
-        INTEGER filas_validas
-        INTEGER duplicados_eliminados
+        INTEGER filas_cargadas
+        INTEGER filas_duplicadas
         INTEGER filas_invalidas
         TIMESTAMP fecha
     }
-    dato_entrenamiento {
+    registro {
         SERIAL id PK
         INTEGER lote_id FK
+        VARCHAR origen "carga o prediccion"
         INTEGER paginas_administrativas
         NUMERIC tiempo_administrativas
         INTEGER paginas_informativas
@@ -31,8 +32,13 @@ erDiagram
         SMALLINT tipo_trafico
         VARCHAR tipo_visitante
         BOOLEAN fin_de_semana
-        BOOLEAN compra "objetivo"
+        BOOLEAN compra_real "REAL"
+        BOOLEAN compra_ia "IA"
+        NUMERIC probabilidad_ia
+        INTEGER modelo_id FK
+        CHAR huella
         TIMESTAMP fecha
+        TIMESTAMP fecha_real
     }
     modelo {
         SERIAL id PK
@@ -48,16 +54,11 @@ erDiagram
         JSONB matriz_confusion
         INTEGER filas_entrenamiento
         INTEGER filas_prueba
+        INTEGER filas_csv
+        INTEGER filas_validadas
+        NUMERIC segundos
         VARCHAR ruta_archivo
         BOOLEAN activo
-        TIMESTAMP fecha
-    }
-    prediccion {
-        SERIAL id PK
-        INTEGER modelo_id FK
-        JSONB entrada
-        BOOLEAN resultado
-        NUMERIC probabilidad
         TIMESTAMP fecha
     }
     usuario {

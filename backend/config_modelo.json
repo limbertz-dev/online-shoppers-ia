@@ -12,41 +12,41 @@
   "comparacion_cv": [
     {
       "modelo": "Árbol de Decisión",
-      "recall": 0.829,
-      "precision": 0.489,
-      "f2": 0.728,
+      "recall": 0.83,
+      "precision": 0.486,
+      "f2": 0.726,
       "roc_auc": 0.891
     },
     {
       "modelo": "XGBoost",
       "recall": 0.776,
-      "precision": 0.579,
-      "f2": 0.726,
+      "precision": 0.573,
+      "f2": 0.725,
       "roc_auc": 0.925
     },
     {
       "modelo": "Random Forest",
-      "recall": 0.737,
-      "precision": 0.64,
-      "f2": 0.715,
-      "roc_auc": 0.93
+      "recall": 0.727,
+      "precision": 0.645,
+      "f2": 0.709,
+      "roc_auc": 0.927
     },
     {
       "modelo": "Regresión Logística",
-      "recall": 0.761,
-      "precision": 0.524,
-      "f2": 0.698,
-      "roc_auc": 0.9
+      "recall": 0.754,
+      "precision": 0.507,
+      "f2": 0.687,
+      "roc_auc": 0.899
     },
     {
       "modelo": "KNN",
-      "recall": 0.315,
-      "precision": 0.752,
-      "f2": 0.356,
-      "roc_auc": 0.836
+      "recall": 0.321,
+      "precision": 0.739,
+      "f2": 0.362,
+      "roc_auc": 0.83
     }
   ],
-  "umbral": 0.44,
+  "umbral": 0.48,
   "columnas_numericas": [
     "paginas_administrativas",
     "tiempo_administrativas",
@@ -58,23 +58,23 @@
     "tasa_salida",
     "valor_pagina",
     "dia_especial",
-    "sistema_operativo",
-    "navegador",
-    "region",
-    "tipo_trafico",
     "fin_de_semana"
   ],
   "columnas_categoricas": [
     "mes",
-    "tipo_visitante"
+    "tipo_visitante",
+    "sistema_operativo",
+    "navegador",
+    "region",
+    "tipo_trafico"
   ],
   "random_state": 42,
   "metricas_test": {
-    "recall": 0.8927,
-    "precision": 0.5059,
-    "f1": 0.6458,
-    "f2": 0.7743,
-    "roc_auc": 0.9386
+    "recall": 0.8717,
+    "precision": 0.5319,
+    "f1": 0.6607,
+    "f2": 0.773,
+    "roc_auc": 0.9389
   },
   "filas_entrenamiento": 9764,
   "filas_test": 2441

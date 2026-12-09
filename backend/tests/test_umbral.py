@@ -18,3 +18,9 @@ def test_umbral_con_separacion_perfecta():
     prob = np.array([0.1] * 50 + [0.9] * 50)
     umbral = elegir_umbral(y, prob)
     assert recall_score(y, prob >= umbral) == 1.0
+
+
+def test_categoricas_sin_orden_van_a_one_hot():
+    from pipeline import CATEGORICAS, NUMERICAS
+    for c in ['mes', 'tipo_visitante', 'sistema_operativo', 'navegador', 'region', 'tipo_trafico']:
+        assert c in CATEGORICAS and c not in NUMERICAS
