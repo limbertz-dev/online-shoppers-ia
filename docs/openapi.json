@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Online Shoppers IA",
-    "description": "Servicio de IA que predice si una sesión de navegación en una tienda online termina en **compra**.\n\nModelo de clasificación supervisada entrenado con el dataset *Online Shoppers Purchasing Intention* siguiendo la metodología CRISP-ML(Q). Los datos de entrenamiento, los modelos con sus métricas y el historial de predicciones se guardan en PostgreSQL.\n\nFlujo: `POST /training-data` (subir CSV) → `POST /retrain` (entrenar) → `POST /predict` (predecir) → `GET /predictions` y `GET /metrics` (consultar).\n\n**Seguridad:** todos los endpoints (salvo `/health` y `/auth/login`) exigen un JWT en el encabezado `Authorization: Bearer <token>`. El token se obtiene en `POST /auth/login`. Rol `admin`: todo; rol `analista`: predecir y consultar. En Swagger use el botón **Authorize**.",
+    "description": "Servicio de IA que predice si una sesión de navegación en una tienda online termina en **compra**.\n\nModelo de clasificación supervisada entrenado con el dataset *Online Shoppers Purchasing Intention* siguiendo la metodología CRISP-ML(Q). Todos los registros se guardan en PostgreSQL, en la tabla `registro`: las filas de los CSV traen el resultado **REAL**; cada predicción es una fila más con el resultado **IA**, y el usuario le ingresa después el resultado **REAL**.\n\nFlujo: `POST /training-data` (subir CSV: se revisa fila por fila contra la BD) → `POST /retrain` (entrenar con toda la BD) → `POST /predict` (predecir) → `PATCH /predictions/{id}/real` (valor real) → `GET /predictions` y `GET /metrics` (consultar).\n\n**Seguridad:** todos los endpoints (salvo `/health` y `/auth/login`) exigen un JWT en el encabezado `Authorization: Bearer <token>`. El token se obtiene en `POST /auth/login`. Rol `admin`: todo; rol `analista`: predecir y consultar. En Swagger use el botón **Authorize**.",
     "version": "1.0.0"
   },
   "paths": {
@@ -80,7 +80,7 @@
           "Predicción"
         ],
         "summary": "Enviar datos al modelo y obtener la predicción",
-        "description": "Recibe las 17 variables de una sesión, devuelve si habrá compra y la guarda en el historial.",
+        "description": "Recibe las 17 variables de una sesión, devuelve si habrá compra y la guarda como una fila más de la\ntabla registro (resultado IA lleno, resultado REAL vacío hasta que el usuario lo ingrese).",
         "operationId": "predecir_predict_post",
         "requestBody": {
           "content": {
@@ -121,13 +121,71 @@
         ]
       }
     },
+    "/predictions/{prediccion_id}/real": {
+      "patch": {
+        "tags": [
+          "Predicción"
+        ],
+        "summary": "Registrar el valor REAL de una predicción",
+        "description": "Guarda a mano el resultado real de una predicción. Desde ese momento la fila tiene IA y REAL y se usa en\nel próximo reentrenamiento. Se puede corregir llamando de nuevo.",
+        "operationId": "registrar_real_predictions__prediccion_id__real_patch",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "prediccion_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Prediccion Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ValorReal"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrediccionHistorial"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/predictions": {
       "get": {
         "tags": [
           "Predicción"
         ],
         "summary": "Historial de predicciones previas",
-        "description": "Devuelve los datos enviados y el resultado de cada predicción, de la más reciente a la más antigua.",
+        "description": "Devuelve los datos enviados, el resultado IA y el resultado REAL de cada predicción, de la más reciente\na la más antigua.",
         "operationId": "historial_predictions_get",
         "security": [
           {
@@ -247,7 +305,7 @@
           "Modelo"
         ],
         "summary": "Reentrenar el modelo con la información actualizada (rol admin)",
-        "description": "Entrena una nueva versión con todos los datos de la tabla de entrenamiento usando la configuración\nelegida en el notebook (algoritmo, hiperparámetros y criterio de umbral). Guarda sus métricas y la activa\nsolo si cumple Recall >= 70 %.",
+        "description": "Entrena una nueva versión con TODOS los registros de la BD que tienen valor real (filas de CSV +\npredicciones validadas a mano), con la configuración elegida en el notebook (algoritmo, hiperparámetros y\ncriterio de umbral). Guarda sus métricas y la activa solo si cumple Recall >= 70 %.\nSi ya hay un reentrenamiento en curso responde 409.",
         "operationId": "reentrenar_retrain_post",
         "responses": {
           "200": {
@@ -273,8 +331,8 @@
         "tags": [
           "Datos"
         ],
-        "summary": "Enviar el archivo CSV de entrenamiento (rol admin)",
-        "description": "Valida y limpia el CSV (tipos, filas inválidas, nulos, duplicados) y lo guarda en la tabla de\nentrenamiento. Después se puede llamar a POST /retrain.",
+        "summary": "Enviar un archivo CSV: se revisa fila por fila contra la BD (rol admin)",
+        "description": "Revisa cada fila del CSV y la compara con los registros de la BD:\n- **inválida** (vacíos, texto en campos numéricos, negativos, fuera de rango, categoría desconocida): no se carga;\n- **duplicada** (ya existe en la BD o se repite en el archivo): no se carga;\n- **nueva**: se guarda en la tabla registro con su resultado REAL.\n\nDevuelve el conteo, el mensaje y el detalle de las filas rechazadas. Todo queda en la BD, no en archivos.",
         "operationId": "cargar_datos_training_data_post",
         "security": [
           {
@@ -288,11 +346,11 @@
             "required": false,
             "schema": {
               "type": "boolean",
-              "description": "TRUE borra los datos anteriores antes de cargar",
+              "description": "TRUE borra antes las filas que vinieron de CSV",
               "default": false,
               "title": "Reemplazar"
             },
-            "description": "TRUE borra los datos anteriores antes de cargar"
+            "description": "TRUE borra antes las filas que vinieron de CSV"
           }
         ],
         "requestBody": {
@@ -327,6 +385,33 @@
             }
           }
         }
+      }
+    },
+    "/records/summary": {
+      "get": {
+        "tags": [
+          "Datos"
+        ],
+        "summary": "Conteo de registros en la BD",
+        "description": "Filas totales, de CSV, de predicciones, validadas a mano y listas para entrenar.",
+        "operationId": "registros_records_summary_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResumenRegistros"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
       }
     },
     "/health": {
@@ -439,28 +524,40 @@
           },
           "filas_recibidas": {
             "type": "integer",
-            "title": "Filas Recibidas"
+            "title": "Filas Recibidas",
+            "description": "Filas enviadas en el CSV"
+          },
+          "filas_cargadas": {
+            "type": "integer",
+            "title": "Filas Cargadas",
+            "description": "Filas nuevas guardadas en la BD"
+          },
+          "filas_duplicadas": {
+            "type": "integer",
+            "title": "Filas Duplicadas",
+            "description": "Ya existían en la BD o se repetían en el archivo: no se cargan"
           },
           "filas_invalidas": {
             "type": "integer",
-            "title": "Filas Invalidas"
+            "title": "Filas Invalidas",
+            "description": "Con datos vacíos, de tipo incorrecto o fuera de rango: no se cargan"
           },
-          "nulos_imputados": {
-            "type": "integer",
-            "title": "Nulos Imputados"
+          "mensaje": {
+            "type": "string",
+            "title": "Mensaje"
           },
-          "duplicados_eliminados": {
-            "type": "integer",
-            "title": "Duplicados Eliminados"
+          "detalle": {
+            "items": {
+              "$ref": "#/components/schemas/FilaRechazada"
+            },
+            "type": "array",
+            "title": "Detalle",
+            "description": "Hasta 100 filas rechazadas con su motivo"
           },
-          "filas_validas": {
+          "total_registros": {
             "type": "integer",
-            "title": "Filas Validas"
-          },
-          "total_datos_entrenamiento": {
-            "type": "integer",
-            "title": "Total Datos Entrenamiento",
-            "description": "Filas totales en la tabla de entrenamiento tras la carga"
+            "title": "Total Registros",
+            "description": "Filas totales en la tabla registro tras la carga"
           },
           "reemplazo": {
             "type": "boolean",
@@ -472,14 +569,34 @@
           "lote_id",
           "nombre_archivo",
           "filas_recibidas",
+          "filas_cargadas",
+          "filas_duplicadas",
           "filas_invalidas",
-          "nulos_imputados",
-          "duplicados_eliminados",
-          "filas_validas",
-          "total_datos_entrenamiento",
+          "mensaje",
+          "detalle",
+          "total_registros",
           "reemplazo"
         ],
         "title": "CargaRespuesta"
+      },
+      "FilaRechazada": {
+        "properties": {
+          "fila": {
+            "type": "integer",
+            "title": "Fila",
+            "description": "Número de línea en el CSV (la 1 es el encabezado)"
+          },
+          "motivo": {
+            "type": "string",
+            "title": "Motivo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fila",
+          "motivo"
+        ],
+        "title": "FilaRechazada"
       },
       "HTTPValidationError": {
         "properties": {
@@ -598,6 +715,36 @@
             "type": "integer",
             "title": "Filas Prueba"
           },
+          "filas_csv": {
+            "type": "integer",
+            "title": "Filas Csv",
+            "description": "Registros de cargas CSV usados"
+          },
+          "filas_validadas": {
+            "type": "integer",
+            "title": "Filas Validadas",
+            "description": "Predicciones con valor real ingresado a mano usadas"
+          },
+          "segundos": {
+            "type": "number",
+            "title": "Segundos",
+            "description": "Duración del entrenamiento"
+          },
+          "columnas_modelo": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Columnas Modelo",
+            "description": "Columnas que ve el algoritmo tras el one-hot"
+          },
           "fecha": {
             "type": "string",
             "format": "date-time",
@@ -615,6 +762,9 @@
           "hiperparametros",
           "filas_entrenamiento",
           "filas_prueba",
+          "filas_csv",
+          "filas_validadas",
+          "segundos",
           "fecha"
         ],
         "title": "ModeloMetricas"
@@ -632,11 +782,36 @@
           },
           "compra": {
             "type": "boolean",
-            "title": "Compra"
+            "title": "Compra",
+            "description": "Resultado IA"
           },
           "probabilidad": {
             "type": "number",
             "title": "Probabilidad"
+          },
+          "compra_real": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compra Real",
+            "description": "Resultado REAL ingresado a mano (vacío si falta)"
+          },
+          "fecha_real": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fecha Real"
           },
           "modelo_version": {
             "type": "integer",
@@ -664,12 +839,12 @@
           "id": {
             "type": "integer",
             "title": "Id",
-            "description": "Id de la predicción guardada en el historial"
+            "description": "Id de la fila guardada en la tabla registro"
           },
           "compra": {
             "type": "boolean",
             "title": "Compra",
-            "description": "TRUE si el modelo predice que la sesión termina en compra"
+            "description": "Resultado IA: TRUE si el modelo predice que la sesión termina en compra"
           },
           "probabilidad": {
             "type": "number",
@@ -680,6 +855,18 @@
             "type": "number",
             "title": "Umbral",
             "description": "Umbral de decisión del modelo activo"
+          },
+          "compra_real": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compra Real",
+            "description": "Resultado REAL: se ingresa después a mano"
           },
           "modelo_version": {
             "type": "integer",
@@ -744,6 +931,18 @@
             "type": "integer",
             "title": "Filas Prueba"
           },
+          "filas_csv": {
+            "type": "integer",
+            "title": "Filas Csv"
+          },
+          "filas_validadas": {
+            "type": "integer",
+            "title": "Filas Validadas"
+          },
+          "segundos": {
+            "type": "number",
+            "title": "Segundos"
+          },
           "modelo_anterior": {
             "anyOf": [
               {
@@ -770,9 +969,50 @@
           "matriz_confusion",
           "filas_entrenamiento",
           "filas_prueba",
+          "filas_csv",
+          "filas_validadas",
+          "segundos",
           "modelo_anterior"
         ],
         "title": "ReentrenamientoRespuesta"
+      },
+      "ResumenRegistros": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "description": "Filas en la tabla registro"
+          },
+          "carga": {
+            "type": "integer",
+            "title": "Carga",
+            "description": "Filas que vinieron de CSV"
+          },
+          "prediccion": {
+            "type": "integer",
+            "title": "Prediccion",
+            "description": "Filas de predicciones"
+          },
+          "validadas": {
+            "type": "integer",
+            "title": "Validadas",
+            "description": "Predicciones con valor real ingresado a mano"
+          },
+          "listas_entrenar": {
+            "type": "integer",
+            "title": "Listas Entrenar",
+            "description": "Filas con valor real: CSV + predicciones validadas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "carga",
+          "prediccion",
+          "validadas",
+          "listas_entrenar"
+        ],
+        "title": "ResumenRegistros"
       },
       "Salud": {
         "properties": {
@@ -795,9 +1035,8 @@
             ],
             "title": "Modelo Activo"
           },
-          "datos_entrenamiento": {
-            "type": "integer",
-            "title": "Datos Entrenamiento"
+          "registros": {
+            "$ref": "#/components/schemas/ResumenRegistros"
           }
         },
         "type": "object",
@@ -805,7 +1044,7 @@
           "api",
           "base_de_datos",
           "modelo_activo",
-          "datos_entrenamiento"
+          "registros"
         ],
         "title": "Salud"
       },
@@ -813,36 +1052,42 @@
         "properties": {
           "paginas_administrativas": {
             "type": "integer",
+            "maximum": 2000000000.0,
             "minimum": 0.0,
             "title": "Paginas Administrativas",
             "description": "Páginas administrativas visitadas (Administrative)"
           },
           "tiempo_administrativas": {
             "type": "number",
+            "maximum": 99999999.9999,
             "minimum": 0.0,
             "title": "Tiempo Administrativas",
             "description": "Segundos en páginas administrativas"
           },
           "paginas_informativas": {
             "type": "integer",
+            "maximum": 2000000000.0,
             "minimum": 0.0,
             "title": "Paginas Informativas",
             "description": "Páginas informativas visitadas (Informational)"
           },
           "tiempo_informativas": {
             "type": "number",
+            "maximum": 99999999.9999,
             "minimum": 0.0,
             "title": "Tiempo Informativas",
             "description": "Segundos en páginas informativas"
           },
           "paginas_producto": {
             "type": "integer",
+            "maximum": 2000000000.0,
             "minimum": 0.0,
             "title": "Paginas Producto",
             "description": "Páginas de productos visitadas (ProductRelated)"
           },
           "tiempo_producto": {
             "type": "number",
+            "maximum": 99999999.9999,
             "minimum": 0.0,
             "title": "Tiempo Producto",
             "description": "Segundos en páginas de productos"
@@ -863,6 +1108,7 @@
           },
           "valor_pagina": {
             "type": "number",
+            "maximum": 999999.999999,
             "minimum": 0.0,
             "title": "Valor Pagina",
             "description": "Valor promedio de las páginas visitadas antes de comprar (PageValues)"
@@ -895,24 +1141,28 @@
           },
           "sistema_operativo": {
             "type": "integer",
+            "maximum": 32767.0,
             "minimum": 1.0,
             "title": "Sistema Operativo",
             "description": "Código del sistema operativo"
           },
           "navegador": {
             "type": "integer",
+            "maximum": 32767.0,
             "minimum": 1.0,
             "title": "Navegador",
             "description": "Código del navegador"
           },
           "region": {
             "type": "integer",
+            "maximum": 32767.0,
             "minimum": 1.0,
             "title": "Region",
             "description": "Código de la región"
           },
           "tipo_trafico": {
             "type": "integer",
+            "maximum": 32767.0,
             "minimum": 1.0,
             "title": "Tipo Trafico",
             "description": "Código del tipo de tráfico"
@@ -1066,6 +1316,24 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "ValorReal": {
+        "properties": {
+          "compra_real": {
+            "type": "boolean",
+            "title": "Compra Real",
+            "description": "TRUE si la sesión realmente terminó en compra"
+          }
+        },
+        "type": "object",
+        "required": [
+          "compra_real"
+        ],
+        "title": "ValorReal",
+        "description": "Valor real de una predicción, ingresado a mano por el usuario.",
+        "example": {
+          "compra_real": true
+        }
       }
     },
     "securitySchemes": {
